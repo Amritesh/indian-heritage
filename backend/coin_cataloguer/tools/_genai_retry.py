@@ -52,8 +52,9 @@ def _run_with_timeout(callback, timeout_seconds: float | None):
 def run_with_transient_retry(
     callback,
     *,
-    attempts: int = 4,
-    base_delay_seconds: float = 1.0,
+    attempts: int = 8,
+    base_delay_seconds: float = 2.0,
+    max_delay_seconds: float = 30.0,
     timeout_seconds: float | None = 45.0,
 ):
     last_error = None
@@ -64,7 +65,8 @@ def run_with_transient_retry(
             last_error = error
             if attempt >= attempts or not is_transient_genai_error(error):
                 raise
-            time.sleep(base_delay_seconds * attempt)
+            delay = min(base_delay_seconds * (2 ** (attempt - 1)), max_delay_seconds)
+            time.sleep(delay)
     if last_error is not None:
         raise last_error
     raise RuntimeError("Transient retry helper exited without a result or error.")

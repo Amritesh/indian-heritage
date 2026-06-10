@@ -102,6 +102,144 @@ After `process_pairs` adds new items, run the stats sync separately:
 node backend/scripts/importToFirestore.js --collection mughals
 ```
 
+### Reusable Album Ingest (auto-paired pages)
+
+Use this when an album folder should be ingested in sequence without manually
+listing page pairs. Empty pages are skipped, remaining coin-bearing pages are
+paired in order, and the second page in each pair is matched right-to-left.
+
+The detector is instructed to **only** count physical coin specimens mounted
+in holders, flips, pockets, or 2x2 cardboard mounts. Photographs, prints,
+illustrations, posters, and title pages of coins are ignored. If a page is a
+poster or intro spread, the detector is asked to return zero coins, so it falls
+through to the empty-page skip list automatically.
+
+For pages where the model still misclassifies (or pages you know up front are
+posters/title pages), pass `--skip-pages` with a comma-separated list of page
+numbers to bypass them entirely — no Gemini call is made for those pages.
+
+Page-level segmentation is **cached** per page: each scan dir under
+`{output-root}/page_scan/{album}/page-NN/` writes a `segmentation.json` next to
+its coin crops. On a rerun, if the JSON exists, references the same source
+image, and all referenced crop files are still on disk, the cached bounding
+boxes are reused and Gemini is not called for that page. The Paired Analysis
+phase reuses the same scan dirs as its segmentation source, so each page is
+segmented at most once across discovery and analysis.
+
+```bash
+cd backend
+
+# Audit current regular data only
+python -m coin_cataloguer.regular_ingest \
+  --images-root ../temp/backend/data \
+  --output-root ../temp/output/regular \
+  --audit-only
+
+# Run visible CrewAI segmentation/analysis without upload, skipping known posters
+python -m coin_cataloguer.regular_ingest \
+  --images-root ../temp/backend/data \
+  --output-root ../temp/output/regular \
+  --skip-pages 1,51 \
+  --dry-run
+
+# Upload analyzed regular-2-2 items into the canonical regular collection
+python -m coin_cataloguer.regular_ingest \
+  --images-root ../temp/backend/data \
+  --output-root ../temp/output/regular \
+  --skip-pages 1,51 \
+  --upload
+```
+
+To force a fresh segmentation for a single page, delete that page's scan dir
+under `{output-root}/page_scan/{album}/page-NN/` (or just its
+`segmentation.json`) before rerunning.
+
+The shared implementation lives in `coin_cataloguer.album_ingest`, so future
+album wrappers can reuse the same audit, page discovery, pairing, totals,
+skip-list, and segmentation-cache logic with a different `--collection` and
+`--source-batch`.
+
+### One-Shot Album Processor (recommended)
+
+`process_album` wraps audit + segmentation + analysis + Firebase upload + the
+local repair step + the Supabase ingest crew, so a single command takes a raw
+album folder all the way to the live site.
+
+```bash
+cd backend
+
+# Process regular-3-3 end-to-end and publish to /collections/regular
+python -m coin_cataloguer.process_album \
+  --collection regular \
+  --source-batch regular-3-3 \
+  --images-root ../temp/backend/data \
+  --output-root ../temp/output/regular \
+  --skip-pages 1,51 \
+  --upload \
+  --supabase-sync
+```
+
+`--audit-only` and `--dry-run` short-circuit before any writes; `--upload`
+without `--supabase-sync` does Firebase + local repair but stops before the
+Supabase push so you can review state. `--push-rtdb` additionally overwrites
+Firebase RTDB `collection_details/{slug}` with the merged catalogue (legacy
+compatibility bridge).
+
+### DB Audit (read-only, no Gemini)
+
+`audit_db` runs the same derivation logic the Supabase ingest pipeline uses
+against every snapshot under `backend-support/snapshots/firebase-archive/`,
+plus any `temp/data/*.json` that maps to a published collection. It surfaces:
+empty `culture` / `periodLabel`, items with no parsable price, missing
+`ruler_or_issuer` (breaks entity / search / tag chain), missing
+`denomination` (breaks tag generation), missing image storage path
+(blank gallery card), placeholder `Item on Page N` rows, duplicate item ids
+within a snapshot, and `displayName` cross-leaks (e.g. `regular` showing
+"Early Coinage").
+
+```bash
+cd backend
+
+# Audit every published collection
+python -m coin_cataloguer.audit_db
+
+# Audit one collection
+python -m coin_cataloguer.audit_db --collection regular
+
+# Include temp/data drafts that haven't been promoted to firebase-archive yet
+python -m coin_cataloguer.audit_db --include-drafts
+
+# Machine-readable
+python -m coin_cataloguer.audit_db --json > audit.json
+```
+
+For Supabase-vs-snapshot row-count drift use the existing TypeScript verifier:
+
+```bash
+npx tsx frontend/scripts/verify-supabase-migration.ts
+```
+
+### Repair-Only (no Gemini calls)
+
+When item-level data is already correct on disk but the live site shows the
+wrong period, culture, item count, or display name, run the repair tool. It
+merges every `{slug}-*.json` plus the canonical `{slug}.json`, drops
+"Item on Page N" placeholder stubs, and rewrites
+`backend-support/snapshots/firebase-archive/{slug}.json` with derived
+`displayName`, `culture`, and `periodLabel`. No Gemini calls are made.
+
+```bash
+cd backend
+python -m coin_cataloguer.repair_collection \
+  --collection regular \
+  --source-batches regular-1-1,regular-2-2 \
+  --album-title "Regular"
+
+# then push the repaired snapshot to Supabase
+cd ..
+npx tsx frontend/scripts/ingest-collection-crew.ts --collection regular --replace
+```
+
 ### Sync Stats Only (after manual data edits)
 
 ```bash

@@ -37,7 +37,11 @@ class IngestionCrew {
       // Task 2: Sync (which includes normalization and Supabase upserts)
       // Note: For now, the sync agent wraps the existing robust import logic
       // but we could split it further into discrete agent steps.
-      const syncResult = await this.syncAgent.sync(ctx.collectionSlug ?? snapshot.collectionSlug, ctx.target, { replace: ctx.replace });
+      const syncResult = await this.syncAgent.sync(
+        ctx.collectionSlug ?? snapshot.collectionSlug,
+        ctx.target,
+        { replace: ctx.replace, snapshotFile: snapshot.filePath },
+      );
       results.push(syncResult);
     }
 

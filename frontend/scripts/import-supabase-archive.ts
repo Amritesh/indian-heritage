@@ -7,6 +7,7 @@ import { normalizePairedOutputCatalogue } from './lib/archiveSnapshot';
 import { materializeCanonicalArchiveSnapshots, resolveArchiveSnapshotPaths } from './lib/archiveSnapshotSources';
 import { shouldSkipLegacyPlaceholderSnapshot } from './lib/snapshotFiltering';
 import { parsePriceRangeInr } from './lib/priceParsing';
+import { resolveDenomination } from '../src/shared/config/denominations';
 import { buildCanonicalTags, canonicalizeAuthority, canonicalizeLocalAuthority, canonicalizeMint, canonicalizeRulerOrIssuer, slugifyTag } from '../src/shared/lib/catalogNormalization';
 import { buildItemSimilarityRelations } from '../src/shared/lib/archiveRelations';
 import { parseGsUrl } from '../src/shared/lib/storage';
@@ -360,6 +361,24 @@ function parseSnapshotMedia(value: unknown): SnapshotMedia | null {
 
 function parseSnapshotItem(value: unknown): SnapshotItem {
   const item = value as Record<string, unknown>;
+  // Accept both the normalized FirebaseArchiveSnapshot shape (imageUrl /
+  // primaryMedia) and the raw paired-output shape (just `image` / `image_path`).
+  // The Python repair step writes snapshots in the raw shape directly into the
+  // canonical dir, which bypasses normalizePairedOutputCatalogue.
+  const rawImage = asString(
+    item.imageUrl ?? item.image_url ?? item.image_path ?? item.imagePath ?? item.image ?? '',
+  );
+  const fallbackPrimaryMedia: SnapshotMedia | null = rawImage
+    ? {
+        gsUrl: rawImage.startsWith('gs://') ? rawImage : '',
+        storagePath: rawImage,
+        downloadUrl: '',
+        alt: asString(item.imageAlt ?? item.image_alt ?? item.title ?? ''),
+        caption: undefined,
+        width: null,
+        height: null,
+      }
+    : null;
   return {
     id: asString(item.id),
     title: asString(item.title),
@@ -370,9 +389,9 @@ function parseSnapshotItem(value: unknown): SnapshotItem {
     location: asString(item.location),
     description: asString(item.description),
     shortDescription: asString(item.shortDescription),
-    imageUrl: asString(item.imageUrl),
-    imageAlt: asString(item.imageAlt),
-    primaryMedia: parseSnapshotMedia(item.primaryMedia) ?? null,
+    imageUrl: rawImage,
+    imageAlt: asString(item.imageAlt ?? item.image_alt ?? ''),
+    primaryMedia: parseSnapshotMedia(item.primaryMedia) ?? fallbackPrimaryMedia,
     gallery: Array.isArray(item.gallery) ? item.gallery.map(parseSnapshotMedia).filter(Boolean) as SnapshotMedia[] : [],
     materials: toArrayOfStrings(item.materials),
     tags: toArrayOfStrings(item.tags),
@@ -594,26 +613,36 @@ function buildItemRow(snapshot: FirebaseArchiveSnapshot, item: SnapshotItem, col
     country_code: 'IN',
     primary_image_path: storagePath || null,
     primary_image_alt: asString(item.imageAlt || item.title || concept.issuer) || null,
-    attributes: {
-      source: 'firebase-archive',
-      sourceItemId: item.id,
-      materials: item.materials ?? [],
-      tags: item.tags ?? [],
-      publicTags,
-      entityBadges: item.entityBadges ?? [],
-      relatedReasons: item.relatedReasons ?? [],
-      notes: item.notes ?? [],
-      culture: snapshot.collection.culture ?? item.culture ?? '',
-      location: item.location ?? '',
-      denomination: item.metadata?.denomination ?? '',
-      rulerOrIssuer: item.metadata?.rulerOrIssuer ?? '',
-      mintOrPlace: item.metadata?.mintOrPlace ?? '',
-      seriesOrCatalog: item.metadata?.seriesOrCatalog ?? '',
-      weightEstimate: item.metadata?.weightEstimate ?? '',
-      condition: item.metadata?.condition ?? '',
-      confidence: item.metadata?.confidence ?? '',
-      weightGrams: item.weightGrams ?? null,
-    },
+    attributes: (() => {
+      const denomEntry = resolveDenomination(item.metadata?.denomination ?? '');
+      const priceRange = extractEstimatedPriceRange(item);
+      return {
+        source: 'firebase-archive',
+        sourceItemId: item.id,
+        materials: item.materials ?? [],
+        tags: item.tags ?? [],
+        publicTags,
+        entityBadges: item.entityBadges ?? [],
+        relatedReasons: item.relatedReasons ?? [],
+        notes: item.notes ?? [],
+        culture: snapshot.collection.culture ?? item.culture ?? '',
+        location: item.location ?? '',
+        denomination: item.metadata?.denomination ?? '',
+        denominationKey: denomEntry?.key ?? null,
+        denominationRank: denomEntry?.rank ?? 9999,
+        denominationBaseValue: denomEntry?.baseValue ?? null,
+        rulerOrIssuer: item.metadata?.rulerOrIssuer ?? '',
+        mintOrPlace: item.metadata?.mintOrPlace ?? '',
+        seriesOrCatalog: item.metadata?.seriesOrCatalog ?? '',
+        weightEstimate: item.metadata?.weightEstimate ?? '',
+        condition: item.metadata?.condition ?? '',
+        confidence: item.metadata?.confidence ?? '',
+        weightGrams: item.weightGrams ?? null,
+        estimatedPriceInr: item.metadata?.estimatedPriceInr ?? '',
+        estimatedPriceMin: priceRange.min,
+        estimatedPriceMax: priceRange.max,
+      };
+    })(),
     sort_title: [
       concept.authority,
       concept.issuer,

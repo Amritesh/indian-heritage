@@ -23,23 +23,43 @@ export interface IngestContext {
 /**
  * Collection Discovery Agent
  * Responsible for finding and validating source manifests/snapshots.
+ *
+ * Behaviour:
+ * - When an explicit `--target` file/dir is provided, it is honoured as-is and
+ *   `--collection` (if also provided) is treated as a slug override applied to
+ *   that one input.
+ * - When `--collection <slug>` is provided WITHOUT a target, ONLY the snapshot
+ *   for that slug is resolved. (Previously this code resolved every enabled
+ *   collection's snapshot and then forced their slug to the requested one,
+ *   which caused N collections to be processed N times under the same slug —
+ *   the "Processing Collection: regular" loop bug.)
+ * - When neither is provided, every enabled collection is resolved.
  */
 export class CollectionDiscoveryAgent {
   async discover(ctx: IngestContext) {
     console.log('[DiscoveryAgent] Looking for snapshots...');
-    const snapshotPaths = resolveArchiveSnapshotPaths({ 
-      target: ctx.target, 
-      projectRoot: ctx.projectRoot 
-    });
-    const snapshots = materializeCanonicalArchiveSnapshots(snapshotPaths, { 
-      projectRoot: ctx.projectRoot,
-      collectionSlugOverride: ctx.collectionSlug,
-    });
-    
+
     if (ctx.collectionSlug && !ctx.target) {
-      return snapshots.filter(s => s.collectionSlug === ctx.collectionSlug);
+      const snapshotPaths = resolveArchiveSnapshotPaths({
+        projectRoot: ctx.projectRoot,
+        collectionSlugs: [ctx.collectionSlug],
+      });
+      // No slug override needed — the slug is exactly what we asked for.
+      return materializeCanonicalArchiveSnapshots(snapshotPaths, {
+        projectRoot: ctx.projectRoot,
+      });
     }
-    return snapshots;
+
+    const snapshotPaths = resolveArchiveSnapshotPaths({
+      target: ctx.target,
+      projectRoot: ctx.projectRoot,
+    });
+    return materializeCanonicalArchiveSnapshots(snapshotPaths, {
+      projectRoot: ctx.projectRoot,
+      // Only override when the user pointed at a specific target and also
+      // specified the slug (e.g. "ingest this paired-output dir as 'regular'").
+      collectionSlugOverride: ctx.target ? ctx.collectionSlug : undefined,
+    });
   }
 }
 

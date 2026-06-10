@@ -16,31 +16,43 @@ from ._tool_compat import tool
 
 DETECTION_PROMPT = """You are an expert image analyst specializing in numismatic album pages.
 
-This image is a page from a coin collection album. Coins are typically placed inside holders,
+This image is a page from a coin collection album. Real specimens are placed inside holders,
 flips, pockets, or cardboard 2x2 mounts. Each holder usually has handwritten or printed text
 describing the coin (ruler name, year, denomination, mint, weight, etc.).
 
-Your job: identify EVERY individual coin holder/pocket on this page. The bounding box must
-capture the ENTIRE holder including:
-- The coin itself
-- The cardboard/plastic holder or flip surrounding it
-- ALL text, labels, and handwritten notes on or around the holder
-- Any price tags, catalog numbers, or stickers
+CRITICAL — what counts as a coin to detect:
+ONLY include physical coin specimens that are mounted on this album page in a holder, flip,
+pocket, or 2x2 cardboard mount. The coin must be a real metal disc affixed to the page so it
+could be physically removed from its holder.
 
-For each coin holder, return its bounding box as a PERCENTAGE of the overall image dimensions:
+EXCLUDE everything that is just an image OF a coin rather than a coin itself:
+- Printed photographs or photo prints of coins
+- Magazine cutouts, catalog images, or reference imagery
+- Illustrations, drawings, or printed reproductions of coins
+- Posters, title cards, intro pages, or section dividers showcasing coin photos
+- Logos, watermarks, or decorative coin graphics
+- Coin imagery printed directly on the album page background
+
+If a page is a poster, cover, title page, intro spread, or otherwise contains only photos /
+prints / illustrations of coins (no physical mounted specimens), return an EMPTY coins list.
+Do not invent bounding boxes around printed coin images.
+
+For each REAL coin holder, return its bounding box as a PERCENTAGE of the overall image
+dimensions:
 - x_pct: left edge as percentage of image width (0-100)
 - y_pct: top edge as percentage of image height (0-100)
 - w_pct: width as percentage of image width
 - h_pct: height as percentage of image height
 
-Guidelines:
-- Include ALL coin holders, even partially visible ones
+Guidelines for genuine coin holders:
+- Include ALL real coin holders, even partially visible ones
 - Bounding box must be GENEROUS - include the full holder card and all surrounding text
 - Do NOT crop tightly to just the coin metal - include the entire mount/holder
 - If holders are in a grid, each cell is one holder
 - Number them left-to-right, top-to-bottom (index starting at 1)
-- Provide a brief label describing what you see (e.g., "silver rupee in 2x2 holder with text")
-- Do NOT miss any coins on the page
+- In `brief_label`, describe what makes you confident this is a physical specimen
+  (e.g., "silver rupee inside 2x2 cardboard mount with handwritten label")
+- Do NOT miss any genuine coins on the page
 
 Return ONLY valid JSON in this exact format:
 {

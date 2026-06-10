@@ -247,7 +247,16 @@ function normalizePairedOutputItem(value: unknown, index: number): ArchiveSnapsh
       weightEstimate: asString(metadata.weightEstimate ?? metadata.weight_estimate ?? item.weightEstimate ?? item.weight_estimate) || undefined,
       condition: asString(metadata.condition ?? item.condition) || undefined,
       confidence: asString(metadata.confidence ?? item.confidence) || undefined,
+      estimatedPriceInr:
+        asString(
+          metadata.estimatedPriceInr
+            ?? metadata.estimated_price_inr
+            ?? metadata.estimatedPriceINR
+            ?? item.estimatedPriceInr
+            ?? item.estimated_price_inr,
+        ) || undefined,
     },
+    displayLabels: asStringArray(item.displayLabels ?? item.display_labels),
     sourceUrl: asString(item.sourceUrl ?? item.source_url) || undefined,
     sourceRawRef: sourceRawRef || undefined,
     sourcePageLabel: pageLabel || undefined,
