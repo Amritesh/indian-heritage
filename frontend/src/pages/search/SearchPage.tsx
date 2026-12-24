@@ -56,14 +56,14 @@ export function SearchPage() {
           Search the <span className="italic text-primary">Archive</span>
         </h1>
         <p className="max-w-2xl mx-auto text-on-surface-variant font-body mb-10 text-lg leading-relaxed">
-          Search across all imported collections by title, ruler, mint, material,
-          catalog number, or historical notes.
+          Find catalogue records by title, ruler, mint, material,
+          catalogue number, or recorded notes.
         </p>
 
         {/* Search Bar */}
         <div className="max-w-3xl mx-auto relative">
-          <div className="bg-surface-container-low p-2 rounded-xl flex items-center shadow-lg ring-1 ring-outline-variant/20">
-            <span className="material-symbols-outlined ml-4 text-primary">search</span>
+          <div className="catalogue-search-controls">
+            <span className="material-symbols-outlined ml-4 text-primary" aria-hidden="true">search</span>
             <input
               className="w-full bg-transparent border-none focus:ring-0 text-lg font-body px-4 py-3 placeholder:text-outline-variant"
               value={term}
@@ -72,10 +72,12 @@ export function SearchPage() {
                 setTerm(next);
                 updateSearchParams({ q: next });
               }}
-              placeholder="Search by Era, Ruler, or Mint..."
+              aria-label="Search catalogue records"
+              placeholder="Try a title, ruler, or mint…"
               type="search"
             />
             <select
+              aria-label="Sort results"
               className="mr-3 rounded-lg border border-outline-variant/20 bg-surface px-3 py-2 text-sm text-on-surface"
               value={sort}
               onChange={(event) => {
@@ -93,9 +95,7 @@ export function SearchPage() {
               <option value="price_asc">Estimated price: low to high</option>
               <option value="denomination_asc">Denomination</option>
             </select>
-            <span className="hidden md:inline text-xs font-label text-outline uppercase tracking-widest mr-4">
-              Cmd + K
-            </span>
+
           </div>
         </div>
       </section>
@@ -104,7 +104,7 @@ export function SearchPage() {
       {!shouldSearch && (
         <EmptyState
           title="Search the archive"
-          description="Enter at least two characters to search across all imported records."
+          description="Enter at least two characters to search the catalogue. Draft records remain labelled in the results."
           icon="search"
         />
       )}
@@ -128,7 +128,7 @@ export function SearchPage() {
       {shouldSearch && data && (
         <>
           {data.length > 0 && (
-            <div className="mb-6 flex items-center gap-3">
+            <div className="mb-6 flex flex-wrap items-center gap-3" role="status">
               <span className="w-8 h-px bg-primary/30" />
               <h2 className="font-headline text-xl font-semibold text-on-surface">
                 {data.length} result{data.length !== 1 ? 's' : ''} found

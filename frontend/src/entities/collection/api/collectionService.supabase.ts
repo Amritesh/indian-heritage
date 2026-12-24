@@ -1,84 +1,23 @@
 import { normalizeArchiveCollection } from '@/backend-support/mappers/normalizeArchiveCollection';
-import { type ArchiveCollectionRow, type ArchiveItemRow } from '@/backend-support/schemas/archive';
+import { type ArchiveCollectionRow } from '@/backend-support/schemas/archive';
 import { CollectionRecord } from '@/entities/collection/model/types';
-import { supabaseMaybeSingle, supabaseSelect } from '@/shared/services/supabase';
+import { supabaseCount, supabaseMaybeSingle, supabaseSelect } from '@/shared/services/supabase';
+import { gsUrlToHttps } from '@/shared/lib/formatters';
 
 const COLLECTION_SELECT =
   'id,canonical_id,slug,title,subtitle,description,long_description,era_label,country_code,cover_image_path,status,sort_order,domain_id';
 
-const ITEM_AGGREGATE_SELECT = 'id,collection_id,attributes';
+type ArchiveDomainRow = { id: string; slug: string; name: string };
+type CollectionMediaRow = { storage_path: string; public_url: string | null; alt_text: string | null; caption: string | null };
 
-type CollectionAggregateItemRow = Pick<ArchiveItemRow, 'id' | 'collection_id' | 'attributes'>;
-type ArchiveNumismaticItemProfileRow = {
-  item_id: string;
-  estimated_public_price_min: number | null;
-  estimated_public_price_max: number | null;
-};
-
-function asStringArray(value: unknown) {
-  return Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
-}
-
-function averageEstimate(row: ArchiveNumismaticItemProfileRow | undefined) {
-  if (!row) return 0;
-  const min = row.estimated_public_price_min ?? null;
-  const max = row.estimated_public_price_max ?? null;
-  if (min != null && max != null) return (min + max) / 2;
-  return min ?? max ?? 0;
-}
-
-function chunkValues<T>(values: T[], size = 150) {
-  const chunks: T[][] = [];
-  for (let index = 0; index < values.length; index += size) {
-    chunks.push(values.slice(index, index + size));
-  }
-  return chunks;
-}
-
-async function getNumismaticProfileMap(itemIds: string[]) {
-  const ids = Array.from(new Set(itemIds.filter(Boolean)));
-  const rows: ArchiveNumismaticItemProfileRow[] = [];
-
-  for (const chunk of chunkValues(ids)) {
-    const chunkRows = await supabaseSelect<ArchiveNumismaticItemProfileRow>('numismatic_item_profiles', {
-      select: 'item_id,estimated_public_price_min,estimated_public_price_max',
-      item_id: `in.(${chunk.join(',')})`,
-    });
-    rows.push(...chunkRows);
-  }
-
-  return new Map(rows.map((row) => [row.item_id, row]));
-}
-
-function applyCollectionAggregates(
-  collections: CollectionRecord[],
-  itemRows: CollectionAggregateItemRow[],
-  numismaticProfileMap: Map<string, ArchiveNumismaticItemProfileRow>,
-) {
-  const materials = new Map<string, Set<string>>();
-  const itemCounts = new Map<string, number>();
-  const estimatedWorths = new Map<string, number>();
-
-  itemRows.forEach((row) => {
-    const bucket = materials.get(row.collection_id) ?? new Set<string>();
-    asStringArray(row.attributes?.materials).forEach((material) => bucket.add(material));
-    const material = row.attributes?.material;
-    if (material != null) {
-      bucket.add(String(material));
-    }
-    materials.set(row.collection_id, bucket);
-    itemCounts.set(row.collection_id, (itemCounts.get(row.collection_id) ?? 0) + 1);
-    estimatedWorths.set(
-      row.collection_id,
-      (estimatedWorths.get(row.collection_id) ?? 0) + averageEstimate(numismaticProfileMap.get(row.id)),
-    );
-  });
-
-  return collections.map((collection) => ({
-    ...collection,
-    itemCount: itemCounts.get(collection.id) ?? 0,
-    filterableMaterials: Array.from(materials.get(collection.id) ?? []).sort((a, b) => a.localeCompare(b)),
-    estimatedWorth: Math.round(estimatedWorths.get(collection.id) ?? 0),
+async function hydrateCollectionDomains(collections: CollectionRecord[]) {
+  const ids = [...new Set(collections.map(collection => collection.domainId).filter(Boolean))];
+  if (!ids.length) return collections;
+  const domains = await supabaseSelect<ArchiveDomainRow>('domains', { select: 'id,slug,name', id: `in.(${ids.join(',')})` });
+  const domainMap = new Map(domains.map(domain => [domain.id, domain]));
+  return collections.map(collection => ({ ...collection,
+    domainSlug: domainMap.get(collection.domainId ?? '')?.slug ?? collection.domainSlug,
+    domainName: domainMap.get(collection.domainId ?? '')?.name ?? collection.domainName,
   }));
 }
 
@@ -89,17 +28,17 @@ export async function getCollectionsFromSupabase(): Promise<CollectionRecord[]> 
     order: 'sort_order.asc',
   });
   const normalizedCollections = collectionRows.map(normalizeArchiveCollection);
-  const collectionIds = normalizedCollections.map((collection) => collection.id);
-
-  const itemRows = await supabaseSelect<CollectionAggregateItemRow>('items', {
-      select: ITEM_AGGREGATE_SELECT,
-      ...(collectionIds.length ? { collection_id: `in.(${collectionIds.join(',')})` } : {}),
+  // Cards need exact public counts, not every item and its valuation profile.
+  // HEAD requests transfer no item rows; valuations stay on individual records.
+  const [collections, counts] = await Promise.all([
+    hydrateCollectionDomains(normalizedCollections),
+    Promise.all(normalizedCollections.map(collection => supabaseCount('items', {
+      collection_id: `eq.${collection.id}`,
       review_status: 'eq.published',
       visibility: 'eq.public',
-    });
-  const numismaticProfileMap = await getNumismaticProfileMap(itemRows.map((row) => row.id));
-
-  return applyCollectionAggregates(normalizedCollections, itemRows, numismaticProfileMap);
+    }))),
+  ]);
+  return collections.map((collection, index) => ({ ...collection, itemCount: counts[index] }));
 }
 
 export async function getCollectionBySlugFromSupabase(slug: string): Promise<CollectionRecord | null> {
@@ -112,13 +51,21 @@ export async function getCollectionBySlugFromSupabase(slug: string): Promise<Col
 
   if (!row) return null;
 
-  const itemRows = await supabaseSelect<CollectionAggregateItemRow>('items', {
-      select: ITEM_AGGREGATE_SELECT,
-      collection_id: `eq.${row.id}`,
-      review_status: 'eq.published',
-      visibility: 'eq.public',
-    });
-  const numismaticProfileMap = await getNumismaticProfileMap(itemRows.map((item) => item.id));
-
-  return applyCollectionAggregates([normalizeArchiveCollection(row)], itemRows, numismaticProfileMap)[0] ?? null;
+  const [collections, itemCount, mediaRows] = await Promise.all([
+    hydrateCollectionDomains([normalizeArchiveCollection(row)]),
+    supabaseCount('items', {
+      collection_id: `eq.${row.id}`, review_status: 'eq.published', visibility: 'eq.public',
+    }),
+    supabaseSelect<CollectionMediaRow>('media_assets', {
+      select: 'storage_path,public_url,alt_text,caption', target_kind: 'eq.collection',
+      target_id: `eq.${row.id}`, order: 'sort_order.asc',
+    }),
+  ]);
+  const collection = collections[0];
+  if (!collection) return null;
+  return { ...collection, itemCount, sourceMedia: mediaRows.map(media => ({
+    gsUrl: media.storage_path.startsWith('gs://') ? media.storage_path : '',
+    storagePath: media.storage_path, downloadUrl: gsUrlToHttps(media.public_url || media.storage_path),
+    alt: media.alt_text ?? '', caption: media.caption ?? undefined,
+  })) };
 }

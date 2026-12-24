@@ -7,11 +7,11 @@ export function RouteErrorBoundary() {
     ? `${error.status} ${error.statusText}`
     : error instanceof Error
       ? error.message
-      : 'Something unexpected happened while loading the archive.';
+      : undefined;
 
   return (
     <div className="page-shell">
-      <ErrorState message={message} />
+      <ErrorState message={message} error={error} />
     </div>
   );
 }

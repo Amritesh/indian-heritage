@@ -23,6 +23,30 @@ describe('catalog normalization', () => {
     ).toBe('Mir Mahboob Ali Khan');
   });
 
+  it.each([
+    ['Muhammad bin Tughlaq', 'Muhammad bin Tughlaq'],
+    ['Muhammad-bin-Tughluq', 'Muhammad bin Tughlaq'],
+    ['Mir Mahboob Ali Khan', 'Mir Mahboob Ali Khan'],
+    ['Mir Mahbub Ali Khan', 'Mir Mahboob Ali Khan'],
+    ['Ghiyath-al-din Tughluq', 'Ghiyath al-Din Tughlaq'],
+    ['Ghiyath al-Din Tughluq I', 'Ghiyath al-Din Tughlaq'],
+    ['Ghiyath al-Din Tughlaq', 'Ghiyath al-Din Tughlaq'],
+  ])('keeps the admin ruler label stable for %s', (input, expected) => {
+    expect(canonicalizeRulerOrIssuer(input)).toBe(expected);
+    expect(canonicalizeRulerOrIssuer(expected)).toBe(expected);
+  });
+
+  it('keeps public normalization separate from the admin compatibility contract', async () => {
+    const publicCatalog = await import('./catalogCanonicalization');
+    expect(publicCatalog.canonicalizeRulerOrIssuer('Mir Mahbub Ali Khan')).toBe('Mir Mahbub Ali Khan');
+    expect(publicCatalog.buildCanonicalTags({
+      culture: 'British India',
+      rulerOrIssuer: 'George V',
+      denomination: 'One Rupee',
+      mintOrPlace: 'Bombay',
+    })).toEqual(['British India', 'George V', 'Bombay', 'One Rupee']);
+  });
+
   it('canonicalizes mint aliases and produces stable slugs', () => {
     expect(canonicalizeMint('Bombay Mint')).toBe('Bombay');
     expect(slugifyTag('Muhammad bin Tughlaq')).toBe('muhammad-bin-tughlaq');

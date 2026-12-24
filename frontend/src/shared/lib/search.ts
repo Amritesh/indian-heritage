@@ -1,4 +1,5 @@
 import { ItemRecord } from '@/entities/item/model/types';
+import { readMedalCatalogue } from './medalCatalogue';
 
 export type SearchResult = ItemRecord & { score: number };
 
@@ -23,6 +24,7 @@ export function scoreSearchResults(items: ItemRecord[], term: string) {
         item.metadata.rulerOrIssuer,
         item.metadata.seriesOrCatalog,
         item.searchText,
+        Object.values(readMedalCatalogue(item.attributes) ?? {}).join(' '),
         item.tags.join(' '),
       ]
         .filter(Boolean)

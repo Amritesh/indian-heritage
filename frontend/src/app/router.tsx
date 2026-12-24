@@ -5,6 +5,7 @@ import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
 import { AboutPage } from '@/pages/about/AboutPage';
 import { CollectionDetailPage } from '@/pages/collection-detail/CollectionDetailPage';
 import { CollectionsPage } from '@/pages/collections/CollectionsPage';
+import { StampDomainPage } from '@/pages/collections/StampDomainPage';
 import { HomePage } from '@/pages/home/HomePage';
 import { ItemDetailPage } from '@/pages/item-detail/ItemDetailPage';
 import { NotFoundPage } from '@/pages/not-found/NotFoundPage';
@@ -28,6 +29,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'collections', element: <CollectionsPage /> },
+      { path: 'domains/stamps', element: <StampDomainPage /> },
+      { path: 'domains/philately', element: <StampDomainPage /> },
       { path: 'collections/:slug', element: <CollectionDetailPage /> },
       { path: 'items/:itemId', element: <ItemDetailPage /> },
       { path: 'search', element: <SearchPage /> },

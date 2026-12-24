@@ -8,7 +8,23 @@ vi.mock('@/shared/config/supabase', () => ({
   },
 }));
 
-import { supabaseSelect } from '@/shared/services/supabase';
+import { supabaseCount, supabaseSelect } from '@/shared/services/supabase';
+
+it.each(['select', 'count'] as const)('preserves structured upstream failure diagnostics for %s', async (operation) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: false, status: 503,
+    json: async () => ({ message: 'Upstream temporarily unavailable', code: 'VERIFY_503' }),
+  }));
+  const request = operation === 'select' ? supabaseSelect('items') : supabaseCount('items');
+  await expect(request).rejects.toThrow('Supabase ' + operation + ' failed (503) for items: Upstream temporarily unavailable [VERIFY_503]');
+});
+
+it('keeps HTTP context when upstream returns a non-JSON error body', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+    ok: false, status: 502, json: async () => { throw new SyntaxError('HTML response'); },
+  }));
+  await expect(supabaseSelect('items')).rejects.toThrow('Supabase select failed (502) for items');
+});
 
 describe('supabaseSelect', () => {
   beforeEach(() => {

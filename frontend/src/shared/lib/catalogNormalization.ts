@@ -1,14 +1,14 @@
 import catalogNormalization from '../../../../shared-data/catalogNormalization.json';
+import entityAliases from '../../../../shared-data/entityAliases.json';
 import {
   buildCanonicalKeywords,
-  buildCanonicalTags,
   buildPublicTags,
   canonicalizeAuthority,
   canonicalizeEntityLabel,
   canonicalizeLocalAuthority,
   canonicalizeMint,
   canonicalizeRuler,
-  canonicalizeRulerOrIssuer,
+  canonicalizeRulerOrIssuer as canonicalizePublicRulerOrIssuer,
   normalizeAuthorityKey,
   normalizeEntityKey,
   slugifyTag,
@@ -17,19 +17,49 @@ import {
 
 export {
   buildCanonicalKeywords,
-  buildCanonicalTags,
   buildPublicTags,
   canonicalizeAuthority,
   canonicalizeEntityLabel,
   canonicalizeLocalAuthority,
   canonicalizeMint,
   canonicalizeRuler,
-  canonicalizeRulerOrIssuer,
   normalizeAuthorityKey,
   normalizeEntityKey,
   slugifyTag,
   titleCaseWords,
 };
+
+// Admin documents retain their established labels and tag order. Public display
+// canonicalization has a separate contract; do not change its aliases or source data.
+const adminRulerAliases = new Map(
+  Object.entries(entityAliases.rulers).map(([alias, label]) => [normalizeEntityKey(alias), label]),
+);
+for (const [alias, label] of [
+  ['mir mahbub ali khan', 'Mir Mahboob Ali Khan'],
+  ['mir mahboob ali khan', 'Mir Mahboob Ali Khan'],
+  ['ghiyath al din tughlaq', 'Ghiyath al-Din Tughlaq'],
+  ['ghiyath al din tughlaq i', 'Ghiyath al-Din Tughlaq'],
+]) {
+  adminRulerAliases.set(normalizeEntityKey(alias), label);
+}
+
+export function canonicalizeRulerOrIssuer(value?: string | null) {
+  // Delegate fragment selection and polity rejection before resolving admin aliases.
+  const publicLabel = canonicalizePublicRulerOrIssuer(value);
+  return adminRulerAliases.get(normalizeEntityKey(publicLabel)) ?? publicLabel;
+}
+
+export function buildCanonicalTags(input: Parameters<typeof buildPublicTags>[0]) {
+  const ruler = input.ruler ?? input.rulerOrIssuer;
+  return Array.from(new Set([
+    canonicalizeAuthority(input.authority ?? input.culture),
+    canonicalizeLocalAuthority(ruler),
+    canonicalizeRulerOrIssuer(ruler),
+    String(input.denomination ?? '').replace(/\s+/g, ' ').trim(),
+    canonicalizeMint(input.mint ?? input.mintOrPlace),
+    ...(input.materials ?? []).map((value) => canonicalizeEntityLabel(value)),
+  ].filter(Boolean)));
+}
 
 function normalizeDenominationText(value: string) {
   return value

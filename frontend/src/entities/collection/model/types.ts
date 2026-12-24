@@ -1,4 +1,7 @@
+import type { MediaRecord } from '@/entities/media/model/types';
+
 export type CollectionRecord = {
+  sourceMedia?: MediaRecord[];
   id: string;
   canonicalId?: string;
   slug: string;

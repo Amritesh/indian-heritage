@@ -28,13 +28,26 @@ function hasExplicitWindow(query?: Record<string, QueryValue>) {
   return query.limit != null || query.offset != null;
 }
 
+async function upstreamError(response: Response, operation: 'select' | 'count', path: string): Promise<Error> {
+  const context = `Supabase ${operation} failed (${response.status}) for ${path}`;
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === 'object') {
+      const message = 'message' in body && typeof body.message === 'string' ? body.message : '';
+      const code = 'code' in body && typeof body.code === 'string' ? body.code : '';
+      return new Error(`${context}${message ? `: ${message}` : ''}${code ? ` [${code}]` : ''}`);
+    }
+  } catch { /* HEAD responses and proxy errors may not contain JSON. */ }
+  return new Error(context);
+}
+
 async function supabaseSelectPage<T>(path: string, query?: Record<string, QueryValue>): Promise<T[]> {
   const response = await fetch(buildUrl(path, query), {
     headers: buildHeaders(),
   });
 
   if (!response.ok) {
-    throw new Error(`Supabase select failed (${response.status}) for ${path}`);
+    throw await upstreamError(response, 'select', path);
   }
 
   return (await response.json()) as T[];
@@ -80,7 +93,7 @@ export async function supabaseCount(path: string, query?: Record<string, QueryVa
   });
 
   if (!response.ok) {
-    throw new Error(`Supabase count failed (${response.status}) for ${path}`);
+    throw await upstreamError(response, 'count', path);
   }
 
   const rangeHeader = response.headers.get('content-range') ?? '';

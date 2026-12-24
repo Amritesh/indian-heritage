@@ -1,29 +1,31 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Search } from 'lucide-react';
+import { ImageWithFallback } from './ImageWithFallback';
 
-export function HeroBanner() {
+type HeroBannerProps = { imageUrl?: string; imageLabel?: string };
+
+export function HeroBanner({ imageUrl, imageLabel }: HeroBannerProps) {
+  const [term, setTerm] = useState('');
+  const navigate = useNavigate();
   return (
-    <section className="relative overflow-hidden">
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-0 items-center bg-surface-container-low rounded-xl overflow-hidden min-h-[450px]">
-        <div className="md:col-span-5 p-8 md:p-12 z-10">
-          <span className="eyebrow mb-4 block">Indian Heritage Gallery Presents</span>
-          <h2 className="font-headline text-4xl md:text-5xl lg:text-6xl text-on-surface font-bold leading-tight mb-6">
-            Explore India Through Its Heritage
-          </h2>
-          <p className="font-body text-lg text-on-surface-variant mb-8 max-w-sm leading-relaxed">
-            A scholarly sanctuary for the preservation and study of Indian
-            numismatics and heritage artifacts.
-          </p>
-          <Link to="/collections" className="btn-primary">
-            Enter the Archive
-            <span className="material-symbols-outlined text-lg">arrow_right_alt</span>
-          </Link>
+    <section className="archive-hero" aria-labelledby="archive-heading">
+      <div className="archive-hero-copy">
+        <span className="eyebrow">The Anand family collection · Digital archive</span>
+        <h1 id="archive-heading">Small objects.<br /><em>Remarkable histories.</em></h1>
+        <p>Explore India through its coins, stamps and paper money. Discover the details, follow the sources, and find a place in history.</p>
+        <form role="search" className="archive-search" onSubmit={(event) => { event.preventDefault(); const query = term.trim(); navigate(query ? `/search?q=${encodeURIComponent(query)}` : '/search'); }}>
+          <Search size={20} aria-hidden="true" />
+          <input type="search" aria-label="Search the collection" placeholder="A ruler, denomination, theme or year…" value={term} onChange={(event) => setTerm(event.target.value)} />
+          <button type="submit" aria-label="Search archive"><ArrowRight size={22} aria-hidden="true" /></button>
+        </form>
+        <div className="archive-hero-links">
+          <Link to="/collections">Explore the collections <ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link to="/domains/stamps">Browse stamp albums <ArrowRight size={16} aria-hidden="true" /></Link>
         </div>
-        <div className="md:col-span-7 h-full relative min-h-[300px] bg-surface-container">
-          <div className="absolute inset-0 flex items-center justify-center">
-            <span className="material-symbols-outlined text-[160px] text-primary/10">account_balance</span>
-          </div>
-          <div className="absolute inset-0 bg-gradient-to-r from-surface-container-low via-transparent to-transparent" />
-        </div>
+      </div>
+      <div className="archive-hero-display">
+        {imageUrl ? <><ImageWithFallback src={imageUrl} alt={imageLabel || 'From the archive'} className="archive-hero-image" /><div className="archive-object-caption"><span>From the collection</span><strong>{imageLabel || 'Explore the archive'}</strong></div></> : <div className="archive-hero-letterpress" aria-hidden="true"><span>भारत</span><span>INDIA</span><small>COINS · STAMPS · PAPER MONEY</small></div>}
       </div>
     </section>
   );

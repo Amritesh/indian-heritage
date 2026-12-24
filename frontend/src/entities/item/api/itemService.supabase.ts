@@ -3,6 +3,7 @@ import { type ArchiveCollectionRow, type ArchiveItemRow, type ArchivePrivateItem
 import { MediaRecord } from '@/entities/media/model/types';
 import { ItemRecord } from '@/entities/item/model/types';
 import { scoreSearchResults } from '@/shared/lib/search';
+import { filterPhilatelicCatalogue, type PhilatelicCatalogueFilters, type PhilatelicCatalogueProfile } from '@/shared/lib/philatelicFilters';
 import { supabaseMaybeSingle, supabaseSelect } from '@/shared/services/supabase';
 
 const ITEM_SELECT =
@@ -24,6 +25,7 @@ type ArchiveNumismaticItemProfileRow = {
   item_id: string;
   estimated_public_price_min: number | null;
   estimated_public_price_max: number | null;
+  attributes?: Record<string, unknown> | null;
 };
 type ArchiveEntityAliasRow = {
   entity_id: string;
@@ -132,7 +134,7 @@ async function getNumismaticProfileMap(itemIds: string[]) {
 
   for (const chunk of chunkValues(ids)) {
     const chunkRows = await supabaseSelect<ArchiveNumismaticItemProfileRow>('numismatic_item_profiles', {
-      select: 'item_id,estimated_public_price_min,estimated_public_price_max',
+      select: 'item_id,estimated_public_price_min,estimated_public_price_max,attributes',
       item_id: `in.(${chunk.join(',')})`,
     });
     rows.push(...chunkRows);
@@ -146,6 +148,7 @@ function normalizeItems(
   collectionMap: Map<string, ArchiveCollectionLite>,
   mediaMap: Map<string, MediaRecord[]>,
   numismaticProfileMap: Map<string, ArchiveNumismaticItemProfileRow>,
+  philatelicProfileMap: Map<string, PhilatelicCatalogueProfile> = new Map(),
 ) {
   return rows.map((row) =>
     normalizeArchiveItem(row, {
@@ -153,18 +156,30 @@ function normalizeItems(
       collectionName: collectionMap.get(row.collection_id)?.title ?? '',
       media: mediaMap.get(row.id) ?? [],
       numismaticProfile: numismaticProfileMap.get(row.id) ?? null,
+      philatelicProfile: philatelicProfileMap.get(row.id) ?? null,
     }),
   );
 }
 
-export async function getCollectionItemsFromSupabase(collectionId: string): Promise<ItemRecord[]> {
+async function getPhilatelicProfileMap(rows: ArchiveItemRow[]) {
+  const profiles: PhilatelicCatalogueProfile[] = [];
+  for (const ids of chunkValues(rows.filter(row => row.item_type === 'stamp').map(row => row.id))) {
+    profiles.push(...await supabaseSelect<PhilatelicCatalogueProfile>('philatelic_item_profiles', {
+      select: 'item_id,attributes', item_id: `in.(${ids.join(',')})`,
+    }));
+  }
+  return new Map(profiles.map(profile => [profile.item_id, profile]));
+}
+
+export async function getCollectionItemsFromSupabase(collectionId: string, filters?: PhilatelicCatalogueFilters, previewLimit?: number): Promise<ItemRecord[]> {
   const [rows, collectionLite] = await Promise.all([
     supabaseSelect<ArchiveItemRow>('items', {
       select: ITEM_SELECT,
       collection_id: `eq.${collectionId}`,
       review_status: 'eq.published',
       visibility: 'eq.public',
-      order: 'sort_title.asc',
+      order: 'sort_year_start.asc.nullslast,sort_title.asc', // matches the deployed site (Apr 2026)
+      ...(previewLimit ? { limit: previewLimit } : {}),
     }),
     getCollectionLiteById(collectionId),
   ]);
@@ -174,17 +189,43 @@ export async function getCollectionItemsFromSupabase(collectionId: string): Prom
     collectionMap.set(collectionLite.id, collectionLite);
   }
 
+  if (!collectionLite) return [];
+  const philatelicProfileMap = await getPhilatelicProfileMap(rows);
+  const stampIds = new Set(filterPhilatelicCatalogue(rows.filter(row => row.item_type === 'stamp'), filters, [...philatelicProfileMap.values()]).map(row => row.id));
+  const filteredRows = rows.filter(row => row.item_type !== 'stamp' || stampIds.has(row.id));
   const [mediaMap, numismaticProfileMap] = await Promise.all([
-    getMediaMap(rows.map((row) => row.id)),
-    getNumismaticProfileMap(rows.map((row) => row.id)),
+    getMediaMap(filteredRows.map((row) => row.id)),
+    getNumismaticProfileMap(filteredRows.map((row) => row.id)),
   ]);
-  return normalizeItems(rows, collectionMap, mediaMap, numismaticProfileMap);
+  return normalizeItems(filteredRows, collectionMap, mediaMap, numismaticProfileMap, philatelicProfileMap);
 }
 
-export async function getCollectionItemsBySlugFromSupabase(collectionSlug: string): Promise<ItemRecord[]> {
+export async function getDomainItemsFromSupabase(domainSlug: string, filters?: PhilatelicCatalogueFilters): Promise<ItemRecord[]> {
+  const domain = await supabaseMaybeSingle<{ id: string }>('domains', {
+    select: 'id', slug: `eq.${domainSlug === 'philately' ? 'stamps' : domainSlug}`, limit: 1,
+  });
+  if (!domain) return [];
+  const collections = await supabaseSelect<ArchiveCollectionLite>('collections', {
+    select: COLLECTION_SELECT, domain_id: `eq.${domain.id}`, status: 'eq.published',
+  });
+  if (!collections.length) return [];
+  const rows = await supabaseSelect<ArchiveItemRow>('items', {
+    select: ITEM_SELECT, collection_id: `in.(${collections.map(row => row.id).join(',')})`,
+    review_status: 'eq.published', visibility: 'eq.public',
+    order: 'sort_year_start.asc.nullslast,sort_title.asc',
+  });
+  const profiles = await getPhilatelicProfileMap(rows);
+  const filtered = filterPhilatelicCatalogue(rows, filters, [...profiles.values()]);
+  const [media, numismatic] = await Promise.all([
+    getMediaMap(filtered.map(row => row.id)), getNumismaticProfileMap(filtered.map(row => row.id)),
+  ]);
+  return normalizeItems(filtered, new Map(collections.map(row => [row.id, row])), media, numismatic, profiles);
+}
+
+export async function getCollectionItemsBySlugFromSupabase(collectionSlug: string, filters?: PhilatelicCatalogueFilters, previewLimit?: number): Promise<ItemRecord[]> {
   const collectionLite = await getCollectionLiteBySlug(collectionSlug);
   if (!collectionLite) return [];
-  return getCollectionItemsFromSupabase(collectionLite.id);
+  return getCollectionItemsFromSupabase(collectionLite.id, filters, previewLimit);
 }
 
 export async function getItemByIdFromSupabase(
@@ -216,6 +257,7 @@ export async function getItemByIdFromSupabase(
     collectionName: collectionLite?.title ?? '',
     media: await getMediaMap([row.id]).then((mediaMap) => mediaMap.get(row.id) ?? []),
     numismaticProfile: await getNumismaticProfileMap([row.id]).then((profileMap) => profileMap.get(row.id) ?? null),
+    philatelicProfile: await getPhilatelicProfileMap([row]).then(profileMap => profileMap.get(row.id) ?? null),
   });
 
   if (!options?.includePrivate || !privateProfile) {
@@ -416,7 +458,8 @@ export async function searchItemsFromSupabase(term: string, collectionSlug?: str
     resolveAliasMatchedItemIds(term, collectionLite?.id ?? null),
     resolveTagMatchedItemIds(term, collectionLite?.id ?? null),
   ]);
-  const normalizedItems = normalizeItems(rows, collectionMap, mediaMap, numismaticProfileMap);
+  const philatelicProfileMap = await getPhilatelicProfileMap(rows);
+  const normalizedItems = normalizeItems(rows, collectionMap, mediaMap, numismaticProfileMap, philatelicProfileMap);
   const baseResults = scoreSearchResults(normalizedItems, term);
   const scoreMap = new Map(baseResults.map((item) => [item.id, item.score]));
 
@@ -440,5 +483,9 @@ export async function searchItemsFromSupabase(term: string, collectionSlug?: str
       };
     })
     .sort((left, right) => Number(right.__score) - Number(left.__score) || left.title.localeCompare(right.title))
-    .map(({ __score, ...item }) => item);
+    .map((scoredItem) => {
+      const item = { ...scoredItem } as ItemRecord & { __score?: number };
+      delete item.__score;
+      return item;
+    });
 }

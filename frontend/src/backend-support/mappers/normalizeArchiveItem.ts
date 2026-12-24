@@ -6,6 +6,8 @@ import {
 } from '../schemas/archive';
 import { ItemRecord } from '@/entities/item/model/types';
 import { MediaRecord } from '@/entities/media/model/types';
+import { publicPriceAverage } from '@/shared/lib/priceEstimate';
+import type { PhilatelicCatalogueProfile } from '@/shared/lib/philatelicFilters';
 
 export function normalizeArchivePrivateItemProfile(input: ArchivePrivateItemProfileRow | null | undefined) {
   if (!input) return null;
@@ -29,12 +31,14 @@ export function normalizeArchiveItem(
   input: ArchiveItemRow,
   options?: {
     collectionSlug?: string;
+    philatelicProfile?: PhilatelicCatalogueProfile | null;
     collectionName?: string;
     privateProfile?: ArchivePrivateItemProfileRow | null;
     media?: MediaRecord[];
     numismaticProfile?: {
       estimated_public_price_min?: number | null;
       estimated_public_price_max?: number | null;
+      attributes?: Record<string, unknown> | null;
     } | null;
   },
 ): ItemRecord {
@@ -44,9 +48,7 @@ export function normalizeArchiveItem(
   const primaryMedia = media[0] ?? null;
   const estimatedPriceMin = Number(options?.numismaticProfile?.estimated_public_price_min ?? 0) || 0;
   const estimatedPriceMax = Number(options?.numismaticProfile?.estimated_public_price_max ?? 0) || 0;
-  const estimatedPriceAvg = estimatedPriceMin && estimatedPriceMax
-    ? Math.round((estimatedPriceMin + estimatedPriceMax) / 2)
-    : estimatedPriceMax || estimatedPriceMin || 0;
+  const estimatedPriceAvg = Math.round(publicPriceAverage(options?.numismaticProfile));
   const tags = Array.isArray(attributes.tags) ? (attributes.tags as string[]) : [];
   const publicTags = Array.isArray(attributes.publicTags) ? (attributes.publicTags as string[]) : [];
   const entityBadges = Array.isArray(attributes.entityBadges) ? (attributes.entityBadges as string[]) : [];
@@ -76,6 +78,8 @@ export function normalizeArchiveItem(
 
   return {
     id: row.id,
+    attributes,
+    philatelicProfile: options?.philatelicProfile ?? null,
     canonicalId: row.canonical_id,
     domainId: row.domain_id,
     domainSlug: '',
@@ -125,6 +129,11 @@ export function normalizeArchiveItem(
       weightEstimate: attributes.weightEstimate == null ? undefined : String(attributes.weightEstimate),
       condition: attributes.condition == null ? undefined : String(attributes.condition),
       estimatedPriceInr: estimatedPriceAvg ? String(estimatedPriceAvg) : undefined,
+      priceStatus: options?.numismaticProfile?.attributes?.price_status == null
+        ? (attributes.priceStatus == null ? undefined : String(attributes.priceStatus))
+        : String(options.numismaticProfile.attributes.price_status),
+      priceBasis: options?.numismaticProfile?.attributes?.price_basis == null
+        ? undefined : String(options.numismaticProfile.attributes.price_basis),
       confidence: attributes.confidence == null ? undefined : String(attributes.confidence),
     },
     visibility: row.visibility,

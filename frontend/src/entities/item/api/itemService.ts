@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { CollectionItemQuery, ItemRecord, ItemSort } from '@/entities/item/model/types';
 import { scoreSearchResults } from '@/shared/lib/search';
+import { matchesMedalCategory } from '@/shared/lib/medalCatalogue';
 import { getFirestoreOrThrow } from '@/shared/services/firestore';
 import { gsUrlToHttps } from '@/shared/lib/formatters';
 import { firestore } from '@/shared/config/firebase';
@@ -195,7 +196,8 @@ export async function getCollectionItemsPage(
   const normalizedSearch = params.search?.trim().toLowerCase() ?? '';
 
   if (hasSupabaseEnv) {
-    let allItems = await getCollectionItemsBySlugFromSupabase(params.collectionSlug);
+    let allItems = await getCollectionItemsBySlugFromSupabase(params.collectionSlug, params.philatelicFilters);
+    allItems = allItems.filter(item => matchesMedalCategory(item.attributes, params.medalCategory));
     if (params.tag) {
       allItems = allItems.filter((i) => matchesTag(i, params.tag!));
     }
@@ -213,6 +215,7 @@ export async function getCollectionItemsPage(
 
   if (!firestore) {
     let allItems = await fetchItemsFromApi(params.collectionSlug);
+    allItems = allItems.filter(item => matchesMedalCategory(item.attributes, params.medalCategory));
     if (params.tag) {
       allItems = allItems.filter((i) => matchesTag(i, params.tag!));
     }
@@ -238,6 +241,7 @@ export async function getCollectionItemsPage(
     query(collection(db, 'items'), ...constraints, limitQuery(COLLECTION_SCAN_LIMIT)),
   );
   let allItems = snapshot.docs.map((d) => mapItemSnapshot(d.data()));
+  allItems = allItems.filter(item => matchesMedalCategory(item.attributes, params.medalCategory));
 
   if (params.tag) {
     allItems = allItems.filter((i) => matchesTag(i, params.tag!));
@@ -262,22 +266,6 @@ export async function getCollectionItems(params: CollectionItemQuery): Promise<I
   return page.items;
 }
 
-async function getAllCollectionItemsForSearch(collectionSlug: string) {
-  const db = getFirestoreOrThrow();
-  const constraints: QueryConstraint[] = [
-    where('collectionSlug', '==', collectionSlug),
-    where('published', '==', true),
-  ];
-  const snapshot = await getDocs(
-    query(
-      collection(db, 'items'),
-      ...constraints,
-      orderBy('pageNumber', 'asc'),
-      limitQuery(COLLECTION_SCAN_LIMIT),
-    ),
-  );
-  return snapshot.docs.map((d) => mapItemSnapshot(d.data()));
-}
 
 export async function getRelatedItems(item: ItemRecord) {
   if (hasSupabaseEnv) {

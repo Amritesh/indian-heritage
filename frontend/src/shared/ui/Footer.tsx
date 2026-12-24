@@ -7,8 +7,8 @@ export function Footer() {
         <div className="space-y-3">
           <span className="eyebrow">Indian Heritage Gallery</span>
           <p className="max-w-md text-sm text-on-surface-variant leading-relaxed">
-            A museum-grade digital archive preserving Indian heritage numismatics
-            with scholarly detail and curatorial precision.
+            Explore Indian heritage through photographs, catalogue records, and source material
+            from the Anand family collection. Research and unresolved identities remain labelled.
           </p>
         </div>
         <div className="flex items-center gap-8">

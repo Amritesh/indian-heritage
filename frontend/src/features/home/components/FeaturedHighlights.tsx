@@ -12,8 +12,8 @@ export function FeaturedHighlights() {
     <section className="page-shell">
       <SectionHeader
         eyebrow="Featured Collections"
-        title="Curated archives of Indian heritage"
-        description="Explore British India colonial coinage and Mughal imperial silver, preserved with museum-grade metadata and scholarly detail."
+        title="Find your way into the collection"
+        description="Explore coins, stamp albums, and other collected objects through their photographs and catalogue records."
         action={
           <Link to="/collections" className="btn-ghost flex items-center gap-2">
             Browse all
@@ -26,7 +26,7 @@ export function FeaturedHighlights() {
       {isError && <ErrorState message={(error as Error).message} />}
       {data && (
         <div className="grid gap-6 md:grid-cols-2">
-          {data.map((collection) => (
+          {data.slice(0, 4).map((collection) => (
             <CollectionCard key={collection.id} collection={collection} />
           ))}
         </div>

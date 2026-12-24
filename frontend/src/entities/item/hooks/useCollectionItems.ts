@@ -10,6 +10,8 @@ export function useCollectionItems(queryConfig: CollectionItemQuery) {
       queryConfig.sort ?? 'featured',
       queryConfig.search ?? '',
       queryConfig.tag ?? '',
+      queryConfig.philatelicFilters ?? {},
+      queryConfig.medalCategory ?? '',
     ],
     queryFn: ({ pageParam }) =>
       getCollectionItemsPage(queryConfig, pageParam ?? null),

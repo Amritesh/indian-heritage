@@ -1,5 +1,6 @@
 import { ArchiveCollectionRow, archiveCollectionSchema } from '../schemas/archive';
 import { CollectionRecord } from '@/entities/collection/model/types';
+import { gsUrlToHttps } from '@/shared/lib/formatters';
 
 export function normalizeArchiveCollection(input: ArchiveCollectionRow): CollectionRecord {
   const row = archiveCollectionSchema.parse(input);
@@ -16,8 +17,8 @@ export function normalizeArchiveCollection(input: ArchiveCollectionRow): Collect
     culture: row.country_code ?? 'IN',
     periodLabel: row.era_label ?? '',
     sourceUrl: '',
-    heroImage: row.cover_image_path ?? '',
-    thumbnailImage: row.cover_image_path ?? '',
+    heroImage: gsUrlToHttps(row.cover_image_path),
+    thumbnailImage: gsUrlToHttps(row.cover_image_path),
     itemCount: 0,
     filterableMaterials: [],
     estimatedWorth: 0,

@@ -1,5 +1,6 @@
 import { ImgHTMLAttributes, useState } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { buildFirebaseMediaUrl } from '@/shared/lib/storage';
 
 type ImageWithFallbackProps = ImgHTMLAttributes<HTMLImageElement> & {
   wrapperClassName?: string;
@@ -13,9 +14,9 @@ export function ImageWithFallback({
   objectFit = 'contain',
   ...props
 }: ImageWithFallbackProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
 
-  if (failed || !props.src) {
+  if ((failedSource !== undefined && failedSource === props.src) || !props.src) {
     return (
       <div
         className={cn(
@@ -39,9 +40,10 @@ export function ImageWithFallback({
         objectFit === 'contain' ? 'object-contain' : 'object-cover',
         className,
       )}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSource(props.src)}
       loading="lazy"
       {...props}
+      src={props.src?.startsWith('gs://') ? buildFirebaseMediaUrl(props.src) : props.src}
     />
   );
 }

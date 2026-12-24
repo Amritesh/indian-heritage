@@ -1,5 +1,6 @@
 import { hasSupabaseEnv } from '@/shared/config/supabase';
 import { formatCurrency } from '@/shared/lib/formatters';
+import { extractPhilatelicPrice } from '@/shared/lib/philatelicPrice';
 import { supabaseCount, supabaseSelect } from '@/shared/services/supabase';
 
 type ArchiveItemLiteRow = {
@@ -22,6 +23,7 @@ type ArchiveNumismaticProfileRow = {
   item_id: string;
   estimated_public_price_min: number | null;
   estimated_public_price_max: number | null;
+  attributes?: Record<string, unknown> | null;
 };
 
 type ArchiveRecentItem = {
@@ -68,10 +70,12 @@ function extractMaterial(attributes: Record<string, unknown>) {
 }
 
 function averageEstimate(row: ArchiveNumismaticProfileRow) {
+  const stored = Number(row.attributes?.estimated_public_price_avg ?? NaN);
+  if (Number.isFinite(stored) && stored > 0) return stored;
   const min = row.estimated_public_price_min ?? null;
   const max = row.estimated_public_price_max ?? null;
-  if (min != null && max != null) return (min + max) / 2;
-  return min ?? max ?? 0;
+  if (min != null && max != null) return (Number(min) + Number(max)) / 2;
+  return Number(min ?? max ?? 0);
 }
 
 async function getPublishedItemIds() {
@@ -87,15 +91,24 @@ async function getPublishedWorth(itemIds: string[]) {
   if (itemIds.length === 0) return 0;
 
   const profiles: ArchiveNumismaticProfileRow[] = [];
+  let philatelicWorth = 0;
   for (const chunk of chunkValues(itemIds)) {
     const rows = await supabaseSelect<ArchiveNumismaticProfileRow>('numismatic_item_profiles', {
-      select: 'item_id,estimated_public_price_min,estimated_public_price_max',
+      select: 'item_id,estimated_public_price_min,estimated_public_price_max,attributes',
       item_id: `in.(${chunk.join(',')})`,
     });
     profiles.push(...rows);
+    const stampRows = await supabaseSelect<{ item_id: string; attributes: Record<string, unknown> }>('philatelic_item_profiles', {
+      select: 'item_id,attributes',
+      item_id: `in.(${chunk.join(',')})`,
+    });
+    philatelicWorth += stampRows.reduce((sum, row) => {
+      const price = extractPhilatelicPrice(row.attributes ?? {});
+      return sum + (price.supported ? price.avg ?? 0 : 0);
+    }, 0);
   }
 
-  return profiles.reduce((sum, row) => sum + averageEstimate(row), 0);
+  return profiles.reduce((sum, row) => sum + averageEstimate(row), philatelicWorth);
 }
 
 export async function getArchivePublicStatsFromSupabase(): Promise<ArchivePublicStats | null> {
@@ -107,7 +120,7 @@ export async function getArchivePublicStatsFromSupabase(): Promise<ArchivePublic
       review_status: 'eq.published',
       visibility: 'eq.public',
     }),
-    supabaseCount('collections', { select: 'id' }),
+    supabaseCount('collections', { select: 'id', status: 'eq.published' }),
     supabaseSelect<ArchiveMaterialRow>('items', {
       select: 'attributes',
       review_status: 'eq.published',

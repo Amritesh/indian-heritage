@@ -7,6 +7,11 @@ import { DetailSkeleton } from '@/shared/ui/DetailSkeleton';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { ImageWithFallback } from '@/shared/ui/ImageWithFallback';
 import { MetadataList } from '@/shared/ui/MetadataList';
+import { readCatalogueEnrichment } from '@/shared/lib/catalogueEnrichment';
+import { CatalogueResearch } from '@/features/item-details/components/CatalogueResearch';
+import { priceNeedsConfirmation, priceStatusLabel } from '@/shared/lib/priceConfidence';
+import { isMedalsDomain } from '@/shared/lib/medalCatalogue';
+import { MedalCatalogueResearch } from '@/features/item-details/components/MedalCatalogueResearch';
 
 export function ItemDetailPage() {
   const { itemId = '' } = useParams();
@@ -19,7 +24,7 @@ export function ItemDetailPage() {
   if (isError) {
     return (
       <div className="page-shell">
-        <ErrorState message={(error as Error).message} />
+        <ErrorState error={error} />
       </div>
     );
   }
@@ -38,6 +43,9 @@ export function ItemDetailPage() {
     );
   }
 
+  const enrichment = readCatalogueEnrichment(item.attributes);
+  const isMedals = isMedalsDomain(item);
+  const isStamp = item.itemType === 'stamp' || item.domainSlug === 'stamps' || item.domainSlug === 'philately';
   const metadataItems = [
     { label: 'Denomination', value: item.metadata.denomination },
     { label: 'Ruler / Issuer', value: item.metadata.rulerOrIssuer },
@@ -85,10 +93,10 @@ export function ItemDetailPage() {
           {/* Breadcrumbs */}
           <nav className="flex items-center gap-2">
             <Link
-              to="/collections"
+              to={isStamp ? '/domains/stamps' : isMedals ? '/domains/medals-tokens' : item.domainSlug ? `/domains/${item.domainSlug}` : '/collections'}
               className="font-label text-[10px] font-bold uppercase tracking-widest text-outline hover:text-primary transition-colors"
             >
-              Collections
+              {isStamp ? 'Stamps' : isMedals ? 'Medals & Tokens' : item.domainSlug || 'Collections'}
             </Link>
             <span className="material-symbols-outlined text-xs text-outline">chevron_right</span>
             <Link
@@ -107,7 +115,7 @@ export function ItemDetailPage() {
           <div>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <h1 className="font-headline text-3xl md:text-4xl font-bold text-on-surface leading-tight">
-                {item.title}
+                {(!isMedals && enrichment?.title) || item.title}
               </h1>
               {isAdmin && (
                 <Link
@@ -123,6 +131,8 @@ export function ItemDetailPage() {
             {item.subtitle && (
               <p className="mt-2 font-body text-lg text-on-surface-variant italic">{item.subtitle}</p>
             )}
+            {isStamp && <p className="mt-3 text-xs text-outline">Draft record · specimen identity not certified</p>}
+            {isMedals && <p className="mt-3 text-xs text-outline">Draft record · Source-page geometry checks do not certify physical identity or authenticity.</p>}
           </div>
 
           {/* Tags */}
@@ -140,21 +150,30 @@ export function ItemDetailPage() {
           </div>
 
           {/* Archival Specifications */}
-          <div className="bg-surface-container-low p-8 rounded-lg space-y-6">
+          {isMedals ? <MedalCatalogueResearch attributes={item.attributes} /> : enrichment ? <CatalogueResearch enrichment={enrichment} /> : <div className="bg-surface-container-low p-8 rounded-lg space-y-6">
             <h3 className="font-label text-xs font-bold uppercase tracking-[0.2em] text-primary border-b border-outline-variant/20 pb-4">
               Archival Specifications
             </h3>
             <MetadataList items={metadataItems} />
 
-            {item.metadata.estimatedPriceInr && (
+            {(item.metadata.estimatedPriceInr || item.metadata.priceStatus) && (
               <div className="pt-6 border-t border-outline-variant/20">
                 <p className="metadata-label mb-1">Estimated Market Value</p>
-                <p className="font-headline text-2xl font-bold text-on-surface">
-                  {item.metadata.estimatedPriceInr}
+                <p className={`font-headline text-2xl font-bold ${priceNeedsConfirmation(item.metadata.priceStatus) ? 'text-red-700' : 'text-on-surface'}`}>
+                  {item.metadata.estimatedPriceInr
+                    ? (item.metadata.priceStatus && Number.isFinite(Number(item.metadata.estimatedPriceInr))
+                      ? `₹${Number(item.metadata.estimatedPriceInr).toLocaleString('en-IN')}`
+                      : item.metadata.estimatedPriceInr)
+                    : 'Price not confirmed'}
                 </p>
+                {priceNeedsConfirmation(item.metadata.priceStatus) && (
+                  <p role="status" className="mt-2 text-sm font-semibold text-red-700">
+                    Unconfirmed: {priceStatusLabel(item.metadata.priceStatus)}
+                  </p>
+                )}
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </section>
 
@@ -162,11 +181,12 @@ export function ItemDetailPage() {
       <section className="mt-16 grid grid-cols-1 lg:grid-cols-12 gap-12">
         <div className="lg:col-span-8 space-y-8">
           <div className="space-y-4">
-            <h3 className="font-headline text-3xl font-bold">Historical Context</h3>
+            <h3 className="font-headline text-3xl font-bold">{isMedals ? 'Retained Album Context' : 'Historical Context'}</h3>
             <div className="w-12 h-1 bg-secondary" />
           </div>
           <div className="prose prose-stone max-w-none text-on-surface-variant font-body leading-relaxed space-y-6 text-lg">
-            <p>{item.description}</p>
+            {isMedals && <p className="text-sm">Source context only; caption-to-object association and historical attribution are not certified.</p>}
+            <p>{(!isMedals && enrichment?.description) || item.description}</p>
           </div>
 
           {item.notes.length > 0 && (
@@ -194,11 +214,11 @@ export function ItemDetailPage() {
             </h4>
             <p className="font-body text-sm leading-relaxed text-on-surface-variant">
               This artifact belongs to the <strong>{item.collectionName}</strong> collection.
-              {item.period && ` Dated to ${item.period}.`}
+              {!isMedals && item.period && ` Dated to ${item.period}.`}
             </p>
           </div>
 
-          {item.metadata.seriesOrCatalog && (
+          {!isMedals && item.metadata.seriesOrCatalog && (
             <div className="bg-surface-container-lowest p-6 rounded-lg border border-outline-variant/10 shadow-sm">
               <h4 className="font-label text-xs font-bold uppercase tracking-widest mb-4 flex items-center gap-2">
                 <span className="material-symbols-outlined text-sm">verified_user</span>

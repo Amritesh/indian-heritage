@@ -1,6 +1,9 @@
 import { MediaRecord } from '@/entities/media/model/types';
+import type { PhilatelicCatalogueFilters, PhilatelicCatalogueProfile } from '@/shared/lib/philatelicFilters';
 
 export type ItemRecord = {
+  attributes?: Record<string, unknown>;
+  philatelicProfile?: PhilatelicCatalogueProfile | null;
   id: string;
   canonicalId?: string;
   domainId?: string;
@@ -51,6 +54,8 @@ export type ItemRecord = {
     weightEstimate?: string;
     condition?: string;
     estimatedPriceInr?: string;
+    priceStatus?: string;
+    priceBasis?: string;
     confidence?: string;
   };
   visibility?: string;
@@ -82,6 +87,8 @@ export type ItemSort =
   | 'denomination_asc';
 
 export type CollectionItemQuery = {
+  philatelicFilters?: PhilatelicCatalogueFilters;
+  medalCategory?: import('@/shared/lib/medalCatalogue').MedalCategory;
   collectionSlug: string;
   limit?: number;
   sort?: ItemSort;

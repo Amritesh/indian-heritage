@@ -14,6 +14,8 @@ export const queryKeys = {
       params.sort ?? 'featured',
       params.search ?? '',
       params.tag ?? '',
+      params.philatelicFilters ?? {},
+      params.medalCategory ?? '',
       params.limit ?? 24,
     ] as const,
   item: (itemId: string) => ['item', itemId] as const,
